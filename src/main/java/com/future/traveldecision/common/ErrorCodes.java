@@ -23,6 +23,13 @@ public final class ErrorCodes {
     /** 用户名或密码错误（HTTP 400，登录失败不返回 401 以免触发前端跳登录） */
     public static final int LOGIN_FAILED = 1102;
 
+    /** 该方案已生成行程，不可重复选定（HTTP 409，D4 接口 7） */
+    public static final int TRIP_EXISTS = 1201;
+    /** 行程当前状态不允许该操作：重复完成、取消已完成/已取消行程、对未完成行程评分（HTTP 409，D5 接口 9–11） */
+    public static final int TRIP_STATUS_INVALID = 1202;
+    /** 行程已评分，不可重复评分（HTTP 409，D5 接口 11） */
+    public static final int TRIP_ALREADY_RATED = 1203;
+
     /** 外部 MCP / LLM 不可用（HTTP 502/504） */
     public static final int EXTERNAL_UNAVAILABLE = 2001;
     /** Agent 输出不合法（HTTP 502） */

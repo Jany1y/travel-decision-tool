@@ -11,6 +11,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
@@ -46,6 +47,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Result<Void>> handleUnreadable(HttpMessageNotReadableException e) {
         return ResponseEntity.badRequest()
                 .body(Result.fail(ErrorCodes.PARAM_INVALID, "请求体格式不正确"));
+    }
+
+    /** 路径变量或查询参数类型不匹配（如 /api/trips/abc/complete 的 id 不是数字）：HTTP 400 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Result<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        return ResponseEntity.badRequest()
+                .body(Result.fail(ErrorCodes.PARAM_INVALID, "请求参数格式不正确"));
     }
 
     /** 访问不存在的静态资源/接口：统一 404 JSON，而不是 Whitelabel 错误页 */

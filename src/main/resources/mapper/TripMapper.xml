@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.future.traveldecision.mapper.TripMapper">
+
+    <!--
+      我的行程列表（多表连接 2：trips × route_plan × route_request）
+      说明：
+        1) trips 不存 user_id，归属沿 trips.plan_id → route_plan.request_id → route_request.user_id 推导，
+           这里 JOIN route_request 并限制 r.user_id = #{userId}，只返回本人行程；
+        2) status 非空时追加多条件 WHERE：t.status = #{status}（合法值已在 Service 层校验）；
+        3) 按行程创建时间倒序、同一时间按 id 倒序，保证翻页/展示顺序稳定；
+        4) t.`comment` 是 MySQL 关键字，必须加反引号；列别名与 TripRow 属性一一对应。
+    -->
+    <select id="selectByUser" resultType="com.future.traveldecision.dto.TripRow">
+        SELECT t.id          AS trip_id,
+               r.from_place  AS from_place,
+               r.to_place    AS to_place,
+               p.mode        AS mode,
+               p.distance_m  AS distance_m,
+               p.duration_s  AS duration_s,
+               p.transfers   AS transfers,
+               p.fare        AS fare,
+               p.reason      AS reason,
+               t.status      AS status,
+               t.rating      AS rating,
+               t.`comment`   AS `comment`,
+               r.depart_time AS depart_time,
+               t.created_at  AS created_at
+        FROM trips t
+        JOIN route_plan p ON p.id = t.plan_id
+        JOIN route_request r ON r.id = p.request_id
+        WHERE r.user_id = #{userId}
+        <if test="status != null">
+            AND t.status = #{status}
+        </if>
+        ORDER BY t.created_at DESC, t.id DESC
+    </select>
+
+    <!--
+      单条行程的归属查询（trips ⋈ route_plan ⋈ route_request）：
+      trips 不存 user_id，必须沿路线链 JOIN 到 route_request.user_id 校验；
+      查不到（不存在或属于他人）返回空，由 Service 统一转 404，不泄露「行程存在但不属于你」。
+    -->
+    <select id="selectOwnedTrip" resultType="com.future.traveldecision.entity.Trip">
+        SELECT t.id,
+               t.plan_id,
+               t.status,
+               t.rating,
+               t.`comment`,
+               t.created_at
+        FROM trips t
+        JOIN route_plan p ON p.id = t.plan_id
+        JOIN route_request r ON r.id = p.request_id
+        WHERE t.id = #{tripId}
+          AND r.user_id = #{userId}
+    </select>
+
+    <!--
+      行程状态迁移（UPDATE 带归属 + 原状态条件的多条件 WHERE）：
+        SET 目标状态；WHERE 同时限制 id、当前登录用户归属、原状态（planned）。
+      影响行数 0 = 行程不存在/非本人/状态已被并发改变，由 Service 结合预检结果转 404 或 409。
+    -->
+    <update id="updateStatus">
+        UPDATE trips t
+        JOIN route_plan p ON p.id = t.plan_id
+        JOIN route_request r ON r.id = p.request_id
+        SET t.status = #{toStatus}
+        WHERE t.id = #{id}
+          AND r.user_id = #{userId}
+          AND t.status = #{fromStatus}
+    </update>
+
+    <!--
+      评分写入（UPDATE 带归属 + 状态 + 未评分条件的多条件 WHERE）：
+        WHERE 同时限制当前用户归属、status='completed'、rating IS NULL，保证只对「已完成且未评分」的本人行程写入一次；
+      影响行数 0 = 被并发评分（completed 为终态），由 Service 转 409/1203。
+    -->
+    <update id="updateRating">
+        UPDATE trips t
+        JOIN route_plan p ON p.id = t.plan_id
+        JOIN route_request r ON r.id = p.request_id
+        SET t.rating = #{rating},
+            t.`comment` = #{comment}
+        WHERE t.id = #{id}
+          AND r.user_id = #{userId}
+          AND t.status = 'completed'
+          AND t.rating IS NULL
+    </update>
+
+    <!--
+      多条件 WHERE 2（课程必需 SQL 落点，报告/演示用，当前接口未直接调用）：
+        查询某用户「已完成且评分达标」的优质行程，三个条件同时生效：
+        r.user_id = #{userId} AND t.status = 'completed' AND t.rating >= #{minRating}；
+        已评分行程 rating 非空，天然排除未评分行；需要按日期筛选时追加 AND t.created_at BETWEEN ...
+    -->
+    <select id="selectGoodCompleted" resultType="com.future.traveldecision.entity.Trip">
+        SELECT t.id,
+               t.plan_id,
+               t.status,
+               t.rating,
+               t.`comment`,
+               t.created_at
+        FROM trips t
+        JOIN route_plan p ON p.id = t.plan_id
+        JOIN route_request r ON r.id = p.request_id
+        WHERE r.user_id = #{userId}
+          AND t.status = 'completed'
+          AND t.rating >= #{minRating}
+        ORDER BY t.rating DESC, t.created_at DESC
+    </select>
+
+</mapper>

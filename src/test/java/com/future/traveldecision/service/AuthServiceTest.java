@@ -10,6 +10,7 @@ import com.future.traveldecision.mapper.UserMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -106,6 +107,51 @@ class AuthServiceTest {
         assertEquals(400, e.getHttpStatus());
         assertEquals(ErrorCodes.LOGIN_FAILED, e.getCode());
         assertEquals("用户名或密码错误", e.getMessage());
+    }
+
+    @Test
+    void 注册并发重名_唯一约束冲突转409与1101() {
+        // find 检查通过，但插入时被其他并发请求抢先占用用户名 → DuplicateKeyException 兜底
+        when(userMapper.findByUsername("zhanghao")).thenReturn(null);
+        when(userMapper.insert(any(User.class)))
+                .thenThrow(new DuplicateKeyException("Duplicate entry 'zhanghao' for key 'users.uk_users_username'"));
+
+        BizException e = assertThrows(BizException.class,
+                () -> authService.register(new RegisterReq("zhanghao", "secret123")));
+
+        assertEquals(409, e.getHttpStatus());
+        assertEquals(ErrorCodes.USERNAME_EXISTS, e.getCode());
+    }
+
+    @Test
+    void 注册用户名首尾空格_入库前去空格() {
+        when(userMapper.findByUsername("newuser")).thenReturn(null);
+        when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
+            ((User) invocation.getArgument(0)).setId(101L);
+            return 1;
+        });
+
+        SessionUser result = authService.register(new RegisterReq("  newuser  ", "secret123"));
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userMapper).insert(captor.capture());
+        assertEquals("newuser", captor.getValue().getUsername());
+        assertEquals("newuser", result.getUsername());
+    }
+
+    @Test
+    void 登录用户名首尾空格_去空格后校验通过() {
+        User stored = new User();
+        stored.setId(2L);
+        stored.setUsername("zhanghao");
+        stored.setPassword(encoder.encode("user123"));
+        stored.setRole("user");
+        when(userMapper.findByUsername("zhanghao")).thenReturn(stored);
+
+        SessionUser result = authService.login(new LoginReq("  zhanghao  ", "user123"));
+
+        assertEquals(2L, result.getUserId());
+        verify(userMapper).findByUsername("zhanghao");
     }
 
     @Test

@@ -1,10 +1,12 @@
 package com.future.traveldecision.controller;
 
+import com.future.traveldecision.common.ErrorCodes;
 import com.future.traveldecision.common.SessionUser;
 import com.future.traveldecision.dto.CompareResp;
 import com.future.traveldecision.dto.HistoryVO;
 import com.future.traveldecision.dto.PlanVO;
 import com.future.traveldecision.dto.WeatherVO;
+import com.future.traveldecision.exception.BizException;
 import com.future.traveldecision.service.PlanCompareService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -108,5 +110,68 @@ class PlanApiTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data[0].requestId").value(100))
                 .andExpect(jsonPath("$.data[0].plans[0].mode").value("transit"));
+    }
+
+    @Test
+    void 历史快照_支持limit参数并原样透传给服务层() throws Exception {
+        when(planCompareService.history(2L, 5)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/plans/history?limit=5").session(loginSession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data").isArray())
+                .andExpect(jsonPath("$.data").isEmpty());
+
+        verify(planCompareService).history(2L, 5);
+    }
+
+    @Test
+    void 比选参数非法_返回400与业务码1000() throws Exception {
+        when(planCompareService.compare(eq(2L), any()))
+                .thenThrow(BizException.badRequest(ErrorCodes.PARAM_INVALID, "出发时间必须晚于当前时间"));
+
+        mockMvc.perform(post("/api/plans/compare").session(loginSession())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromPlace\":\"光谷广场\",\"toPlace\":\"天河机场\",\"departTime\":\"2020-01-01T08:00\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(1000))
+                .andExpect(jsonPath("$.message").value("出发时间必须晚于当前时间"));
+    }
+
+    @Test
+    void 比选外部服务不可用_返回502与业务码2001() throws Exception {
+        when(planCompareService.compare(eq(2L), any()))
+                .thenThrow(BizException.badGateway(ErrorCodes.EXTERNAL_UNAVAILABLE, "外部出行服务暂时不可用，请稍后再试"));
+
+        mockMvc.perform(post("/api/plans/compare").session(loginSession())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromPlace\":\"光谷广场\",\"toPlace\":\"天河机场\",\"departTime\":\"2099-01-01T08:00\"}"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value(2001))
+                .andExpect(jsonPath("$.message").value("外部出行服务暂时不可用，请稍后再试"));
+    }
+
+    @Test
+    void Agent输出两次非法_返回502与业务码2002() throws Exception {
+        when(planCompareService.compare(eq(2L), any()))
+                .thenThrow(BizException.badGateway(ErrorCodes.AGENT_OUTPUT_INVALID, "方案解析失败，请稍后重试"));
+
+        mockMvc.perform(post("/api/plans/compare").session(loginSession())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromPlace\":\"光谷广场\",\"toPlace\":\"天河机场\",\"departTime\":\"2099-01-01T08:00\"}"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value(2002))
+                .andExpect(jsonPath("$.message").value("方案解析失败，请稍后重试"));
+    }
+
+    @Test
+    void 比选请求体不是合法JSON_返回400与统一提示() throws Exception {
+        mockMvc.perform(post("/api/plans/compare").session(loginSession())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{bad-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(1000))
+                .andExpect(jsonPath("$.message").value("请求体格式不正确"));
+        verifyNoInteractions(planCompareService);
     }
 }

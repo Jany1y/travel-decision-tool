@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.future.traveldecision.mapper.StatsMapper">
+
+    <!--
+      按出行方式聚合（GROUP BY + COUNT + AVG）：
+        COUNT(*) 该方式方案数；AVG(duration_s) 平均耗时（秒，四舍五入后转整数）；
+        排序按固定顺序 transit → driving → riding → walking（与 route_plan.mode 的 CHECK 约束一致），无数据的方式由 Service 补 0。
+    -->
+    <select id="selectByMode" resultType="com.future.traveldecision.dto.ModeStat">
+        SELECT p.mode AS mode,
+               COUNT(*) AS `count`,
+               CAST(ROUND(AVG(p.duration_s)) AS SIGNED) AS avg_duration_s
+        FROM route_plan p
+        GROUP BY p.mode
+        ORDER BY FIELD(p.mode, 'transit', 'driving', 'riding', 'walking')
+    </select>
+
+    <!-- 行程状态分布（GROUP BY）：无数据的状态由 Service 补 0 -->
+    <select id="selectStatusDist" resultType="com.future.traveldecision.dto.StatusStat">
+        SELECT t.status AS status,
+               COUNT(*) AS `count`
+        FROM trips t
+        GROUP BY t.status
+    </select>
+
+    <!--
+      热门起终点 OD Top N（GROUP BY + COUNT + ORDER BY + LIMIT）：
+        按 (from_place, to_place) 分组计查询次数，次数倒序；
+        同次数按起点、终点字典序排列，保证结果稳定可复现。limit 由 Service 固定传 5。
+    -->
+    <select id="selectTopOd" resultType="com.future.traveldecision.dto.OdStat">
+        SELECT r.from_place AS from_place,
+               r.to_place   AS to_place,
+               COUNT(*)     AS `count`
+        FROM route_request r
+        GROUP BY r.from_place, r.to_place
+        ORDER BY `count` DESC, r.from_place ASC, r.to_place ASC
+        LIMIT #{limit}
+    </select>
+
+</mapper>
