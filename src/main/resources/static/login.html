@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 / 注册 - Agent 智能出行决策系统</title>
+    <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="auth-body">
+
+<div class="auth-brand">Agent 智能出行决策系统</div>
+<div class="auth-sub">登录后开始方案比选，查看你的历史行程</div>
+
+<div class="auth-card">
+    <!-- 登录 / 注册切换 -->
+    <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-tab="login" role="tab">登录</button>
+        <button type="button" class="auth-tab" data-tab="register" role="tab">注册</button>
+    </div>
+
+    <!-- 登录表单 -->
+    <form id="loginForm" novalidate>
+        <div class="form-group">
+            <label for="loginUsername">用户名</label>
+            <input class="input" id="loginUsername" name="username" type="text" autocomplete="username"
+                   placeholder="请输入用户名" maxlength="30">
+        </div>
+        <div class="form-group">
+            <label for="loginPassword">密码</label>
+            <input class="input" id="loginPassword" name="password" type="password" autocomplete="current-password"
+                   placeholder="请输入密码（至少 6 位）" maxlength="50">
+        </div>
+        <div class="form-error" id="loginError"></div>
+        <button type="submit" class="btn btn-primary btn-block" id="loginBtn">登录</button>
+        <p class="form-hint" style="margin-top: 12px;">
+            演示账号：admin / admin123（管理员），zhanghao / user123（普通用户）
+        </p>
+    </form>
+
+    <!-- 注册表单 -->
+    <form id="registerForm" novalidate hidden>
+        <div class="form-group">
+            <label for="regUsername">用户名</label>
+            <input class="input" id="regUsername" name="username" type="text" autocomplete="username"
+                   placeholder="3-30 位字母、数字、下划线或中文" maxlength="30">
+        </div>
+        <div class="form-group">
+            <label for="regPassword">密码</label>
+            <input class="input" id="regPassword" name="password" type="password" autocomplete="new-password"
+                   placeholder="6-50 位" maxlength="50">
+        </div>
+        <div class="form-group">
+            <label for="regConfirm">确认密码</label>
+            <input class="input" id="regConfirm" name="confirm" type="password" autocomplete="new-password"
+                   placeholder="请再次输入密码" maxlength="50">
+        </div>
+        <div class="form-error" id="registerError"></div>
+        <button type="submit" class="btn btn-primary btn-block" id="registerBtn">注册并登录</button>
+    </form>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+    (function () {
+        // 已登录用户访问登录页：直接按角色进入首页
+        API.get('/api/auth/me').then(function (me) {
+            location.replace(me.role === 'admin' ? 'admin.html' : 'compare.html');
+        }).catch(function () {
+            // 未登录：留在本页（api.js 在 login.html 上不会自动跳转）
+        });
+
+        const tabs = document.querySelectorAll('.auth-tab');
+        const loginForm = document.getElementById('loginForm');
+        const registerForm = document.getElementById('registerForm');
+
+        // 切换登录 / 注册两个表单
+        function switchTab(name) {
+            tabs.forEach(function (t) {
+                t.classList.toggle('active', t.dataset.tab === name);
+            });
+            loginForm.hidden = name !== 'login';
+            registerForm.hidden = name !== 'register';
+        }
+        tabs.forEach(function (t) {
+            t.addEventListener('click', function () { switchTab(t.dataset.tab); });
+        });
+
+        function setError(id, msg) {
+            document.getElementById(id).textContent = msg || '';
+        }
+
+        // 用户名规则与后端一致：3-30 位字母、数字、下划线或中文
+        const USERNAME_RE = /^[A-Za-z0-9_\u4e00-\u9fa5]{3,30}$/;
+
+        // ---------- 登录提交 ----------
+        loginForm.addEventListener('submit', async function (ev) {
+            ev.preventDefault();
+            setError('loginError', '');
+
+            const username = document.getElementById('loginUsername').value.trim();
+            const password = document.getElementById('loginPassword').value;
+
+            // 前端必填校验：不合法不发起请求
+            if (!username) { setError('loginError', '请输入用户名'); return; }
+            if (!password) { setError('loginError', '请输入密码'); return; }
+            if (password.length < 6) { setError('loginError', '密码至少 6 位'); return; }
+
+            const btn = document.getElementById('loginBtn');
+            btn.disabled = true;
+            btn.textContent = '登录中…';
+            try {
+                const user = await API.post('/api/auth/login', { username: username, password: password });
+                // 按角色跳转不同首页
+                location.href = user.role === 'admin' ? 'admin.html' : 'compare.html';
+            } catch (e) {
+                setError('loginError', e.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '登录';
+            }
+        });
+
+        // ---------- 注册提交 ----------
+        registerForm.addEventListener('submit', async function (ev) {
+            ev.preventDefault();
+            setError('registerError', '');
+
+            const username = document.getElementById('regUsername').value.trim();
+            const password = document.getElementById('regPassword').value;
+            const confirm = document.getElementById('regConfirm').value;
+
+            // 前端校验：必填、用户名格式、密码长度、两次密码一致
+            if (!username) { setError('registerError', '请输入用户名'); return; }
+            if (!USERNAME_RE.test(username)) {
+                setError('registerError', '用户名需为 3-30 位字母、数字、下划线或中文');
+                return;
+            }
+            if (!password) { setError('registerError', '请输入密码'); return; }
+            if (password.length < 6 || password.length > 50) {
+                setError('registerError', '密码长度需为 6-50 位');
+                return;
+            }
+            if (password !== confirm) { setError('registerError', '两次输入的密码不一致'); return; }
+
+            const btn = document.getElementById('registerBtn');
+            btn.disabled = true;
+            btn.textContent = '注册中…';
+            try {
+                const user = await API.post('/api/auth/register', { username: username, password: password });
+                // 注册成功即自动登录，按角色进入首页
+                location.href = user.role === 'admin' ? 'admin.html' : 'compare.html';
+            } catch (e) {
+                setError('registerError', e.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '注册并登录';
+            }
+        });
+    })();
+</script>
+</body>
+</html>

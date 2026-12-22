@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理员后台 - Agent 智能出行决策系统</title>
+    <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+    <a class="brand" href="index.html">Agent 智能出行决策系统</a>
+    <nav class="nav" id="nav"></nav>
+    <div class="userbox">
+        <span id="currentUser"></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="logoutBtn">退出</button>
+    </div>
+</header>
+
+<main>
+    <h1 class="page-title">管理员后台</h1>
+    <p class="muted mb-16">全站统计（只读）：用户数、查询数、行程数、按方式聚合、热门起终点。</p>
+
+    <!-- D5 将替换为：统计卡片 + 按方式聚合表/条形图 + 热门 OD 表 + 用户列表（只读） -->
+    <section class="card placeholder">
+        <h2>功能建设中</h2>
+        <p class="muted">D5 实现：统计卡片、按方式 COUNT/AVG 聚合表与条形图、热门 OD Top 5、
+            用户列表（只读，不返回密码）。</p>
+    </section>
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+<script>
+    // 管理员专属页：普通用户会被送回 compare.html
+    initPage({ active: 'admin', requiredRole: 'admin' });
+</script>
+</body>
+</html>

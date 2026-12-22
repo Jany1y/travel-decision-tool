@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>方案比选 - Agent 智能出行决策系统</title>
+    <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<!-- 顶部导航：普通用户显示「方案比选 / 我的行程」 -->
+<header class="topbar">
+    <a class="brand" href="index.html">Agent 智能出行决策系统</a>
+    <nav class="nav" id="nav"></nav>
+    <div class="userbox">
+        <span id="currentUser"></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="logoutBtn">退出</button>
+    </div>
+</header>
+
+<main>
+    <h1 class="page-title">方案比选</h1>
+    <p class="muted mb-16">输入起点、终点与出发时间，由 Agent 调用外部服务获取四种出行方式与天气，落库后在此对比并选定。</p>
+
+    <!-- D3 将替换为：查询表单（起点/终点/出发时间 + 自然语言框）+ 对比表 + 推荐卡 + 历史快照 -->
+    <section class="card placeholder">
+        <h2>功能建设中</h2>
+        <p class="muted">D3 实现：查询表单与 Agent 决策链路（调用外部 MCP 获取公交 / 驾车 / 骑行 / 步行方案与天气，
+            校验后单事务落库），D4 接入选定行程与历史快照。</p>
+    </section>
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+<script>
+    // 登录校验 + 角色守卫：管理员会被送到 admin.html，并渲染导航
+    initPage({ active: 'compare', requiredRole: 'user' });
+</script>
+</body>
+</html>

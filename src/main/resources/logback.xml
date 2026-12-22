@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 统一日志：根级别 INFO；LangChain4j 内部组件降为 WARN，避免刷屏；
+     MCP 传输层不打印请求/响应，防止把含 key 的 URL 写进日志 -->
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%logger{36}] %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <logger name="dev.langchain4j" level="WARN"/>
+    <logger name="com.future.traveldecision" level="INFO"/>
+
+    <root level="INFO">
+        <appender-ref ref="STDOUT"/>
+    </root>
+</configuration>

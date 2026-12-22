@@ -1,0 +1,43 @@
+# 应用配置：密钥一律走环境变量，本文件不得出现明文密钥
+spring:
+  application:
+    name: travel-decision
+  datasource:
+    # 连接串与账号给了本机默认值便于启动；密码必须由环境变量提供
+    url: ${DB_URL:jdbc:mysql://localhost:3306/travel_decision?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD}
+
+server:
+  port: 8080
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        http-only: true
+        same-site: lax
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+# 以下为项目自定义属性（非框架属性），由 AgentConfig 用 @Value 绑定
+app:
+  ai:
+    base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com/v1}
+    api-key: ${DEEPSEEK_API_KEY}
+    model: deepseek-chat
+    temperature: 0.2
+    timeout-seconds: 40
+  mcp:
+    # 为空时由 AgentConfig 用 AMAP_KEY 拼出 https://mcp.amap.com/mcp?key=...
+    amap-url: ${APP_MCP_AMAP_URL:}
+    amap-key: ${AMAP_KEY}
+    tool-timeout-seconds: 25
+    tool-max-retries: 1
+    max-tool-rounds: 5
+
+logging:
+  level:
+    root: info

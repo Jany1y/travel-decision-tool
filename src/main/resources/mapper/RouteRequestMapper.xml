@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.future.traveldecision.mapper.RouteRequestMapper">
+
+    <!--
+      历史查询快照（多表连接 1：route_request × users × route_plan）
+      说明：
+        1) 只查询当前登录用户（r.user_id = #{userId}）的数据，并 JOIN users 校验归属；
+        2) 用子查询先按 created_at DESC 取最近 limit 次请求，避免 LIMIT 作用在展开后的方案行上；
+        3) LEFT JOIN 方案表：即使某次查询没有任何方案（理论上不会写入），请求记录也能展示。
+    -->
+    <select id="selectHistoryByUser" resultType="com.future.traveldecision.dto.HistoryRow">
+        SELECT r.id          AS request_id,
+               r.from_place  AS from_place,
+               r.to_place    AS to_place,
+               r.depart_time AS depart_time,
+               r.weather     AS weather,
+               r.temperature AS temperature,
+               r.rain_prob   AS rain_prob,
+               r.created_at  AS created_at,
+               p.id          AS plan_id,
+               p.mode        AS mode,
+               p.distance_m  AS distance_m,
+               p.duration_s  AS duration_s,
+               p.transfers   AS transfers,
+               p.fare        AS fare,
+               p.reason      AS reason
+        FROM route_request r
+        JOIN users u ON u.id = r.user_id
+        LEFT JOIN route_plan p ON p.request_id = r.id
+        WHERE r.user_id = #{userId}
+          AND r.id IN (
+              SELECT id FROM route_request
+              WHERE user_id = #{userId}
+              ORDER BY created_at DESC, id DESC
+              LIMIT #{limit}
+          )
+        ORDER BY r.created_at DESC, r.id DESC, p.id ASC
+    </select>
+
+</mapper>
