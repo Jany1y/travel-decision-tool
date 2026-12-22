@@ -26,7 +26,9 @@ const API = {
             resp = await fetch(url, options);
         } catch (e) {
             // 网络层失败（服务未启动、断网等）
-            throw new Error('网络异常，请确认服务已启动后重试');
+            const netErr = new Error('网络异常，请确认服务已启动后重试');
+            netErr.code = -1;
+            throw netErr;
         }
 
         // 解析 JSON（后端异常时也可能返回非 JSON，例如容器错误页）
@@ -42,12 +44,18 @@ const API = {
             if (!/login\.html$/.test(location.pathname)) {
                 location.href = 'login.html';
             }
-            throw new Error((payload && payload.message) || '请先登录');
+            const authErr = new Error((payload && payload.message) || '请先登录');
+            authErr.status = 401;
+            authErr.code = payload ? payload.code : 1001;
+            throw authErr;
         }
 
-        // 业务失败或 HTTP 失败：抛出中文提示，供页面展示
+        // 业务失败或 HTTP 失败：抛出中文提示，供页面展示；附带 status / code 方便页面做差异化提示
         if (!resp.ok || !payload || payload.code !== 0) {
-            throw new Error((payload && payload.message) || ('请求失败（HTTP ' + resp.status + '）'));
+            const err = new Error((payload && payload.message) || ('请求失败（HTTP ' + resp.status + '）'));
+            err.status = resp.status;
+            err.code = payload ? payload.code : undefined;
+            throw err;
         }
         return payload.data;
     },

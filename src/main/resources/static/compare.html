@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>方案比选 - Agent 智能出行决策系统</title>
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -19,21 +20,399 @@
 
 <main>
     <h1 class="page-title">方案比选</h1>
-    <p class="muted mb-16">输入起点、终点与出发时间，由 Agent 调用外部服务获取四种出行方式与天气，落库后在此对比并选定。</p>
+    <p class="muted mb-16">输入起点、终点与出发时间（或用自然语言描述），Agent 会调用外部服务获取四种出行方式与天气，保存快照后在此对比并选定。</p>
 
-    <!-- D3 将替换为：查询表单（起点/终点/出发时间 + 自然语言框）+ 对比表 + 推荐卡 + 历史快照 -->
-    <section class="card placeholder">
-        <h2>功能建设中</h2>
-        <p class="muted">D3 实现：查询表单与 Agent 决策链路（调用外部 MCP 获取公交 / 驾车 / 骑行 / 步行方案与天气，
-            校验后单事务落库），D4 接入选定行程与历史快照。</p>
+    <!-- 查询表单卡片 -->
+    <section class="card">
+        <div class="seg" role="tablist" aria-label="查询方式">
+            <button type="button" class="seg-btn active" data-query-tab="form" role="tab">表单查询</button>
+            <button type="button" class="seg-btn" data-query-tab="nl" role="tab">自然语言</button>
+        </div>
+
+        <!-- 表单查询 -->
+        <form id="formQuery" novalidate>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="fromPlace">起点</label>
+                    <input class="input" id="fromPlace" name="fromPlace" type="text" maxlength="100"
+                           placeholder="如：光谷广场" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label for="toPlace">终点</label>
+                    <input class="input" id="toPlace" name="toPlace" type="text" maxlength="100"
+                           placeholder="如：武汉天河机场" autocomplete="off">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="departTime">出发时间</label>
+                    <input class="input" id="departTime" name="departTime" type="datetime-local">
+                </div>
+                <div class="form-group">
+                    <label for="formText">补充说明（选填）</label>
+                    <input class="input" id="formText" name="text" type="text" maxlength="300"
+                           placeholder="如：带行李，想少走路" autocomplete="off">
+                </div>
+            </div>
+            <div class="flex between items-center gap-12 wrap">
+                <div class="form-error grow" id="formError"></div>
+                <button class="btn btn-primary" id="formSubmitBtn" type="submit">开始比选</button>
+            </div>
+        </form>
+
+        <!-- 自然语言查询 -->
+        <form id="nlQuery" novalidate hidden>
+            <div class="form-group">
+                <label for="nlText">用一句话描述你的出行</label>
+                <textarea class="textarea" id="nlText" maxlength="300"
+                          placeholder="例如：我想明天上午 9 点从光谷广场去武汉天河机场，带行李，想少走路"></textarea>
+                <div class="char-count"><span id="nlCount">0</span>/300</div>
+                <p class="form-hint">描述里需要包含起点、终点和出发时间；Agent 会解析这些信息，解析不出来会提示改用表单。</p>
+            </div>
+            <div class="flex between items-center gap-12 wrap">
+                <div class="form-error grow" id="nlError"></div>
+                <button class="btn btn-primary" id="nlSubmitBtn" type="submit">开始比选</button>
+            </div>
+        </form>
+    </section>
+
+    <!-- 加载中 -->
+    <section class="card hidden" id="loadingCard">
+        <div class="loading-box">
+            <span class="spinner"></span>Agent 正在调用高德地图规划四种出行方式并对比，通常需要 5–15 秒，请稍候…
+        </div>
+    </section>
+
+    <!-- 比选失败 -->
+    <section class="card hidden" id="errorCard">
+        <div class="error-box">
+            <div id="errorMsg"></div>
+            <div class="hint" id="errorHint"></div>
+        </div>
+    </section>
+
+    <!-- 比选结果 -->
+    <section class="card hidden" id="resultCard">
+        <div class="flex between items-center wrap gap-12 mb-16">
+            <h2 class="card-title" style="margin:0">比选结果</h2>
+            <a class="btn btn-ghost btn-sm hidden" id="goTrips" href="trips.html">去我的行程 →</a>
+        </div>
+        <div class="result-meta" id="resultMeta"></div>
+        <div class="rec-box" id="resultRec"></div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                <tr>
+                    <th>方式</th>
+                    <th>距离</th>
+                    <th>预计时长</th>
+                    <th>换乘</th>
+                    <th>票价</th>
+                    <th>推荐理由</th>
+                    <th>操作</th>
+                </tr>
+                </thead>
+                <tbody id="planBody"></tbody>
+            </table>
+        </div>
+        <p class="form-hint mt-8">本次比选已保存为快照，可在下方「历史快照」中随时回看。</p>
+    </section>
+
+    <!-- 历史快照 -->
+    <section class="card">
+        <div class="flex between items-center mb-16">
+            <h2 class="card-title" style="margin:0">历史快照</h2>
+            <button class="btn btn-ghost btn-sm" id="historyRefresh" type="button">刷新</button>
+        </div>
+        <div id="historyBody">
+            <div class="loading-box"><span class="spinner"></span>加载中…</div>
+        </div>
     </section>
 </main>
 
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>
 <script>
-    // 登录校验 + 角色守卫：管理员会被送到 admin.html，并渲染导航
-    initPage({ active: 'compare', requiredRole: 'user' });
+    (async function () {
+        // ---------- 页面初始化：登录 + 角色守卫（管理员会被送往 admin.html） ----------
+        const me = await initPage({ active: 'compare', requiredRole: 'user' });
+        if (!me) {
+            return;
+        }
+
+        // 默认出发时间：明天 09:00；最早可选当前时间
+        const departInput = document.getElementById('departTime');
+        departInput.value = defaultDepartTime();
+        departInput.min = nowLocalInput();
+
+        const loadingCard = document.getElementById('loadingCard');
+        const errorCard = document.getElementById('errorCard');
+        const errorMsg = document.getElementById('errorMsg');
+        const errorHint = document.getElementById('errorHint');
+        const resultCard = document.getElementById('resultCard');
+        const planBody = document.getElementById('planBody');
+
+        // ---------- 查询方式切换：表单 / 自然语言 ----------
+        const segBtns = document.querySelectorAll('[data-query-tab]');
+        const formQuery = document.getElementById('formQuery');
+        const nlQuery = document.getElementById('nlQuery');
+
+        function switchQueryTab(name) {
+            segBtns.forEach(function (b) {
+                b.classList.toggle('active', b.dataset.queryTab === name);
+            });
+            formQuery.hidden = name !== 'form';
+            nlQuery.hidden = name !== 'nl';
+        }
+
+        segBtns.forEach(function (b) {
+            b.addEventListener('click', function () { switchQueryTab(b.dataset.queryTab); });
+        });
+
+        // 自然语言字数统计
+        const nlText = document.getElementById('nlText');
+        const nlCount = document.getElementById('nlCount');
+        nlText.addEventListener('input', function () {
+            nlCount.textContent = String(nlText.value.length);
+        });
+
+        // ---------- 发起比选 ----------
+        function showLoading() {
+            errorCard.classList.add('hidden');
+            resultCard.classList.add('hidden');
+            loadingCard.classList.remove('hidden');
+        }
+
+        function showError(err) {
+            loadingCard.classList.add('hidden');
+            resultCard.classList.add('hidden');
+            errorMsg.textContent = err.message || '比选失败，请稍后再试';
+            let hint = '';
+            if (err.code === 2001) {
+                hint = '外部出行服务暂时不可用，可稍后重试；下方「历史快照」仍可查看之前的查询结果。';
+            } else if (err.code === 2002) {
+                hint = 'Agent 返回内容不符合预期，请重试一次，或改用表单方式查询。';
+            } else if (err.code === -1) {
+                hint = '请确认后端服务已启动（默认 http://localhost:8080）。';
+            }
+            errorHint.textContent = hint;
+            errorCard.classList.remove('hidden');
+        }
+
+        async function runCompare(payload, btn) {
+            const restore = setButtonBusy(btn, '正在比选…');
+            showLoading();
+            loadingCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            try {
+                const data = await API.post('/api/plans/compare', payload);
+                loadingCard.classList.add('hidden');
+                renderResult(data);
+                // 比选成功即产生一条新快照，自动刷新下方历史列表
+                loadHistory();
+            } catch (e) {
+                showError(e);
+            } finally {
+                restore();
+            }
+        }
+
+        // 表单提交：起点、终点、出发时间必填（选填补充说明作为 text）
+        formQuery.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            const formError = document.getElementById('formError');
+            formError.textContent = '';
+
+            const fromPlace = document.getElementById('fromPlace').value.trim();
+            const toPlace = document.getElementById('toPlace').value.trim();
+            const departTime = departInput.value;
+            const text = document.getElementById('formText').value.trim();
+
+            if (!fromPlace) { formError.textContent = '请输入起点'; return; }
+            if (!toPlace) { formError.textContent = '请输入终点'; return; }
+            if (!departTime) { formError.textContent = '请选择出发时间'; return; }
+            if (new Date(departTime).getTime() <= Date.now()) {
+                formError.textContent = '出发时间需晚于当前时间';
+                return;
+            }
+            if (text.length > 300) { formError.textContent = '补充说明不能超过 300 个字符'; return; }
+
+            const payload = {
+                fromPlace: fromPlace,
+                toPlace: toPlace,
+                departTime: departTime.length === 16 ? departTime + ':00' : departTime
+            };
+            if (text) {
+                payload.text = text;
+            }
+            runCompare(payload, document.getElementById('formSubmitBtn'));
+        });
+
+        // 自然语言提交
+        nlQuery.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            const nlError = document.getElementById('nlError');
+            nlError.textContent = '';
+
+            const text = nlText.value.trim();
+            if (!text) { nlError.textContent = '请描述你的出行需求'; return; }
+            if (text.length > 300) { nlError.textContent = '描述不能超过 300 个字符'; return; }
+
+            runCompare({ text: text }, document.getElementById('nlSubmitBtn'));
+        });
+
+        // ---------- 渲染比选结果 ----------
+        function renderResult(data) {
+            const weather = data.weather;
+            document.getElementById('resultMeta').innerHTML =
+                '<span class="result-od">' + esc(data.fromPlace) + ' → ' + esc(data.toPlace) + '</span>'
+                + '<span class="muted">出发 ' + esc(fmtDateTime(data.departTime)) + '</span>'
+                + '<span class="weather-pill">' + esc(weatherText(weather)) + '</span>';
+
+            document.getElementById('resultRec').innerHTML =
+                '<strong>推荐方式：' + esc(modeLabel(data.recommendedMode)) + '</strong>'
+                + (data.summary ? '　' + esc(data.summary) : '');
+
+            const plans = data.plans || [];
+            planBody.innerHTML = plans.map(function (p) {
+                const isRec = p.mode === data.recommendedMode;
+                const fare = p.fare == null ? '—' : '¥' + Number(p.fare).toFixed(2);
+                const transfers = p.transfers == null ? '—' : p.transfers + ' 次';
+                return '<tr class="' + (isRec ? 'row-rec' : '') + '">'
+                    + '<td class="mode-cell"><span class="badge ' + modeBadgeClass(p.mode) + '">'
+                    + esc(modeLabel(p.mode)) + '</span>'
+                    + (isRec ? ' <span class="badge badge-blue">推荐</span>' : '') + '</td>'
+                    + '<td>' + esc(fmtDistance(p.distanceM)) + '</td>'
+                    + '<td>' + esc(fmtDuration(p.durationS)) + '</td>'
+                    + '<td>' + esc(transfers) + '</td>'
+                    + '<td>' + esc(fare) + '</td>'
+                    + '<td class="reason-cell">' + esc(p.reason || '—') + '</td>'
+                    + '<td><button type="button" class="btn btn-primary btn-sm" data-select-plan="'
+                    + esc(p.planId) + '">选定此方案</button></td>'
+                    + '</tr>';
+            }).join('');
+
+            document.getElementById('goTrips').classList.add('hidden');
+            resultCard.classList.remove('hidden');
+            resultCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        // ---------- 选定方案 → 生成行程 ----------
+        function markSelected(clickedBtn) {
+            planBody.querySelectorAll('[data-select-plan]').forEach(function (b) {
+                b.disabled = true;
+                b.textContent = '已选定';
+                b.classList.remove('btn-primary');
+                b.classList.add('btn-ghost');
+            });
+            clickedBtn.disabled = true;
+            clickedBtn.textContent = '已选定';
+            clickedBtn.classList.remove('btn-ghost');
+            clickedBtn.classList.add('btn-primary');
+            document.getElementById('goTrips').classList.remove('hidden');
+        }
+
+        planBody.addEventListener('click', async function (ev) {
+            const btn = ev.target.closest('[data-select-plan]');
+            if (!btn || btn.disabled) {
+                return;
+            }
+            const restore = setButtonBusy(btn, '选定中…');
+            try {
+                await API.post('/api/trips', { planId: Number(btn.dataset.selectPlan) });
+                showToast('已生成行程（待出行），可到「我的行程」查看', 'success');
+                markSelected(btn);
+            } catch (e) {
+                restore();
+                showToast(e.message, 'error');
+                // 1201：该方案已经生成过行程，直接标记为已选定，避免重复点击
+                if (e.code === 1201) {
+                    markSelected(btn);
+                }
+            }
+        });
+
+        // ---------- 历史快照 ----------
+        const historyBody = document.getElementById('historyBody');
+
+        async function loadHistory() {
+            historyBody.innerHTML = '<div class="loading-box"><span class="spinner"></span>加载中…</div>';
+            try {
+                const list = await API.get('/api/plans/history?limit=10');
+                renderHistory(list || []);
+            } catch (e) {
+                historyBody.innerHTML = '<div class="error-box">加载历史失败：' + esc(e.message)
+                    + ' <button type="button" class="btn btn-ghost btn-sm" id="historyRetry">重试</button></div>';
+            }
+        }
+
+        function renderHistory(list) {
+            if (!list.length) {
+                historyBody.innerHTML = '<div class="empty-box">还没有查询记录，先在上方做一次方案比选吧。</div>';
+                return;
+            }
+            historyBody.innerHTML = list.map(function (h) {
+                const plans = h.plans || [];
+                const rows = plans.map(function (p) {
+                    const fare = p.fare == null ? '—' : '¥' + Number(p.fare).toFixed(2);
+                    const transfers = p.transfers == null ? '—' : p.transfers + ' 次';
+                    return '<tr><td class="mode-cell"><span class="badge ' + modeBadgeClass(p.mode) + '">'
+                        + esc(modeLabel(p.mode)) + '</span></td>'
+                        + '<td>' + esc(fmtDistance(p.distanceM)) + '</td>'
+                        + '<td>' + esc(fmtDuration(p.durationS)) + '</td>'
+                        + '<td>' + esc(transfers) + '</td>'
+                        + '<td>' + esc(fare) + '</td>'
+                        + '<td class="reason-cell">' + esc(p.reason || '—') + '</td></tr>';
+                }).join('');
+                const w = weatherText({ weather: h.weather, temperature: h.temperature, rainProb: h.rainProb });
+                return '<div class="history-item">'
+                    + '<div class="history-head" role="button" tabindex="0">'
+                    + '<span class="history-od">' + esc(h.fromPlace) + ' → ' + esc(h.toPlace) + '</span>'
+                    + '<span class="history-meta">出发 ' + esc(fmtDateTime(h.departTime)) + '</span>'
+                    + '<span class="history-meta">查询 ' + esc(fmtDateTime(h.createdAt)) + '</span>'
+                    + '<span class="history-meta">' + esc(w) + '</span>'
+                    + '<span class="history-toggle">展开方案（' + plans.length + '）▾</span>'
+                    + '</div>'
+                    + '<div class="history-body" hidden>'
+                    + (plans.length
+                        ? '<div class="table-wrap"><table class="table"><thead><tr>'
+                          + '<th>方式</th><th>距离</th><th>时长</th><th>换乘</th><th>票价</th><th>推荐理由</th>'
+                          + '</tr></thead><tbody>' + rows + '</tbody></table></div>'
+                        : '<div class="empty-box">该次查询没有方案记录</div>')
+                    + '</div>'
+                    + '</div>';
+            }).join('');
+        }
+
+        // 历史区域事件：重试、展开/收起
+        historyBody.addEventListener('click', function (ev) {
+            if (ev.target.id === 'historyRetry') {
+                loadHistory();
+                return;
+            }
+            const head = ev.target.closest('.history-head');
+            if (!head) {
+                return;
+            }
+            const body = head.nextElementSibling;
+            body.hidden = !body.hidden;
+            const toggle = head.querySelector('.history-toggle');
+            const count = body.querySelectorAll('tbody tr').length;
+            toggle.textContent = body.hidden ? '展开方案（' + count + '）▾' : '收起 ▴';
+        });
+
+        // 键盘可访问：历史条目支持 Enter / 空格展开
+        historyBody.addEventListener('keydown', function (ev) {
+            if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList.contains('history-head')) {
+                ev.preventDefault();
+                ev.target.click();
+            }
+        });
+
+        document.getElementById('historyRefresh').addEventListener('click', loadHistory);
+
+        // 首次加载历史快照
+        loadHistory();
+    })();
 </script>
 </body>
 </html>

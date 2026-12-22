@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>我的行程 - Agent 智能出行决策系统</title>
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -18,20 +19,356 @@
 
 <main>
     <h1 class="page-title">我的行程</h1>
-    <p class="muted mb-16">查看从比选页选定的行程，完成后可评分留言。</p>
+    <p class="muted mb-16">查看从比选页选定的行程；待出行的可以完成或取消，完成后可以评分留言。</p>
 
-    <!-- D5 将替换为：行程列表（多表 JOIN）+ 完成 / 取消 / 评分操作 -->
-    <section class="card placeholder">
-        <h2>功能建设中</h2>
-        <p class="muted">D5 实现：行程列表（trips × route_plan × route_request 多表连接），
-            完成 / 取消状态流转与 1-5 星评分留言。</p>
+    <section class="card">
+        <!-- 状态筛选 -->
+        <div class="tabs" role="tablist" aria-label="行程状态筛选">
+            <button type="button" class="tab active" data-status="" role="tab">全部</button>
+            <button type="button" class="tab" data-status="planned" role="tab">待出行</button>
+            <button type="button" class="tab" data-status="completed" role="tab">已完成</button>
+            <button type="button" class="tab" data-status="cancelled" role="tab">已取消</button>
+        </div>
+
+        <div id="tripList">
+            <div class="loading-box"><span class="spinner"></span>加载中…</div>
+        </div>
     </section>
 </main>
+
+<!-- 取消确认弹窗 -->
+<div class="modal-mask hidden" id="cancelModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cancelModalTitle">
+        <h3 class="modal-title" id="cancelModalTitle">取消行程</h3>
+        <p id="cancelModalText"></p>
+        <div class="form-error" id="cancelError"></div>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" id="cancelModalClose">再想想</button>
+            <button type="button" class="btn btn-danger" id="cancelModalOk">确认取消</button>
+        </div>
+    </div>
+</div>
+
+<!-- 评分弹窗 -->
+<div class="modal-mask hidden" id="rateModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rateModalTitle">
+        <h3 class="modal-title" id="rateModalTitle">评分留言</h3>
+        <p class="muted mb-16" id="rateModalTrip"></p>
+        <div class="form-group">
+            <label>评分（1–5 星）</label>
+            <div class="stars" id="rateStars" role="group" aria-label="选择评分">
+                <button type="button" class="star-btn" data-v="1" aria-label="1 星">★</button>
+                <button type="button" class="star-btn" data-v="2" aria-label="2 星">★</button>
+                <button type="button" class="star-btn" data-v="3" aria-label="3 星">★</button>
+                <button type="button" class="star-btn" data-v="4" aria-label="4 星">★</button>
+                <button type="button" class="star-btn" data-v="5" aria-label="5 星">★</button>
+            </div>
+            <span class="stars-text" id="rateStarsText">请选择评分</span>
+        </div>
+        <div class="form-group">
+            <label for="rateComment">留言（选填，最多 500 字）</label>
+            <textarea class="textarea" id="rateComment" maxlength="500" placeholder="说说这次行程的感受…"></textarea>
+            <div class="char-count"><span id="rateCount">0</span>/500</div>
+        </div>
+        <div class="form-error" id="rateError"></div>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" id="rateCancel">取消</button>
+            <button type="button" class="btn btn-primary" id="rateSubmit">提交评分</button>
+        </div>
+    </div>
+</div>
 
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>
 <script>
-    initPage({ active: 'trips', requiredRole: 'user' });
+    (async function () {
+        // ---------- 页面初始化：登录 + 角色守卫（管理员会被送往 admin.html） ----------
+        const me = await initPage({ active: 'trips', requiredRole: 'user' });
+        if (!me) {
+            return;
+        }
+
+        let currentStatus = '';   // '' 表示全部
+        let trips = [];
+        let cancelTripId = null;
+        let rateTripId = null;
+        let rateValue = 0;
+
+        const tripList = document.getElementById('tripList');
+        const cancelModal = document.getElementById('cancelModal');
+        const rateModal = document.getElementById('rateModal');
+
+        // ---------- 加载并渲染行程列表 ----------
+        async function loadTrips() {
+            tripList.innerHTML = '<div class="loading-box"><span class="spinner"></span>加载中…</div>';
+            try {
+                const url = '/api/trips' + (currentStatus ? '?status=' + encodeURIComponent(currentStatus) : '');
+                const list = await API.get(url);
+                trips = list || [];
+                renderTrips(trips);
+            } catch (e) {
+                tripList.innerHTML = '<div class="error-box">加载行程失败：' + esc(e.message)
+                    + ' <button type="button" class="btn btn-ghost btn-sm" id="tripRetry">重试</button></div>';
+            }
+        }
+
+        function tripCardHtml(t) {
+            const transfers = t.transfers == null ? '—' : t.transfers + ' 次';
+            const fare = t.fare == null ? '—' : '¥' + Number(t.fare).toFixed(2);
+
+            // 不同状态可执行的操作
+            let actions = '';
+            if (t.status === 'planned') {
+                actions = '<button type="button" class="btn btn-primary btn-sm" data-action="complete" data-id="'
+                    + esc(t.tripId) + '">完成行程</button>'
+                    + '<button type="button" class="btn btn-danger btn-sm" data-action="cancel" data-id="'
+                    + esc(t.tripId) + '">取消行程</button>';
+            } else if (t.status === 'completed' && t.rating == null) {
+                actions = '<button type="button" class="btn btn-ghost btn-sm" data-action="rate" data-id="'
+                    + esc(t.tripId) + '">评分留言</button>';
+            }
+
+            // 评分展示
+            let ratingHtml = '';
+            if (t.rating != null) {
+                ratingHtml = '<div class="trip-rating-row">'
+                    + '<span class="rating-stars">' + esc(starString(t.rating)) + '</span>'
+                    + '<span>' + esc(t.rating) + ' 分</span>'
+                    + (t.comment ? '<span>「' + esc(t.comment) + '」</span>' : '')
+                    + '</div>';
+            } else if (t.status === 'completed') {
+                ratingHtml = '<div class="trip-rating-row"><span class="muted">已完成，尚未评分</span></div>';
+            }
+
+            return '<div class="trip-card">'
+                + '<div class="trip-head">'
+                + '<div class="trip-od">' + esc(t.fromPlace) + ' → ' + esc(t.toPlace) + '</div>'
+                + '<span class="badge ' + statusBadgeClass(t.status) + '">' + esc(statusLabel(t.status)) + '</span>'
+                + '</div>'
+                + '<div class="trip-meta">'
+                + '<span>出发 ' + esc(fmtDateTime(t.departTime)) + '</span>'
+                + '<span>方式 <span class="badge ' + modeBadgeClass(t.mode) + '">' + esc(modeLabel(t.mode)) + '</span></span>'
+                + '<span>距离 ' + esc(fmtDistance(t.distanceM)) + '</span>'
+                + '<span>时长 ' + esc(fmtDuration(t.durationS)) + '</span>'
+                + '<span>换乘 ' + esc(transfers) + '</span>'
+                + '<span>票价 ' + esc(fare) + '</span>'
+                + '<span>选定于 ' + esc(fmtDateTime(t.createdAt)) + '</span>'
+                + '</div>'
+                + (t.reason ? '<div class="trip-reason">选定理由：' + esc(t.reason) + '</div>' : '')
+                + ratingHtml
+                + (actions ? '<div class="trip-actions">' + actions + '</div>' : '')
+                + '</div>';
+        }
+
+        function renderTrips(list) {
+            if (!list.length) {
+                const msg = currentStatus
+                    ? '当前筛选条件下没有行程。'
+                    : '还没有行程，去<a href="compare.html">方案比选</a>选定一个方案就会出现在这里。';
+                tripList.innerHTML = '<div class="empty-box">' + msg
+                    + (currentStatus ? ' <button type="button" class="btn btn-ghost btn-sm" id="showAllTrips">查看全部</button>' : '')
+                    + '</div>';
+                return;
+            }
+            tripList.innerHTML = '<div class="trip-list">' + list.map(tripCardHtml).join('') + '</div>';
+        }
+
+        function findTrip(id) {
+            return trips.find(function (t) { return String(t.tripId) === String(id); });
+        }
+
+        // ---------- 状态筛选标签 ----------
+        const tabs = document.querySelectorAll('.tab[data-status]');
+        tabs.forEach(function (tab) {
+            tab.addEventListener('click', function () {
+                currentStatus = tab.dataset.status;
+                tabs.forEach(function (t) { t.classList.toggle('active', t === tab); });
+                loadTrips();
+            });
+        });
+
+        // ---------- 列表内事件：操作按钮 / 重试 / 查看全部 ----------
+        tripList.addEventListener('click', async function (ev) {
+            if (ev.target.id === 'tripRetry') {
+                loadTrips();
+                return;
+            }
+            if (ev.target.id === 'showAllTrips') {
+                currentStatus = '';
+                tabs.forEach(function (t) { t.classList.toggle('active', t.dataset.status === ''); });
+                loadTrips();
+                return;
+            }
+            const btn = ev.target.closest('[data-action]');
+            if (!btn || btn.disabled) {
+                return;
+            }
+            const action = btn.dataset.action;
+            const trip = findTrip(btn.dataset.id);
+            if (!trip) {
+                return;
+            }
+            if (action === 'complete') {
+                const restore = setButtonBusy(btn, '处理中…');
+                try {
+                    await API.patch('/api/trips/' + trip.tripId + '/complete');
+                    showToast('行程已完成，现在可以评分留言了', 'success');
+                    loadTrips();
+                } catch (e) {
+                    restore();
+                    showToast(e.message, 'error');
+                }
+            } else if (action === 'cancel') {
+                openCancelModal(trip);
+            } else if (action === 'rate') {
+                openRateModal(trip);
+            }
+        });
+
+        // ---------- 取消行程弹窗 ----------
+        function openCancelModal(trip) {
+            cancelTripId = trip.tripId;
+            document.getElementById('cancelError').textContent = '';
+            document.getElementById('cancelModalText').innerHTML =
+                '确认取消行程「<strong>' + esc(trip.fromPlace) + ' → ' + esc(trip.toPlace)
+                + '</strong>」吗？取消后不可恢复，也不能再完成或评分。';
+            const okBtn = document.getElementById('cancelModalOk');
+            okBtn.disabled = false;
+            okBtn.textContent = '确认取消';
+            cancelModal.classList.remove('hidden');
+        }
+
+        function closeCancelModal() {
+            cancelModal.classList.add('hidden');
+            cancelTripId = null;
+        }
+
+        document.getElementById('cancelModalClose').addEventListener('click', closeCancelModal);
+        cancelModal.addEventListener('click', function (ev) {
+            if (ev.target === cancelModal) {
+                closeCancelModal();
+            }
+        });
+
+        document.getElementById('cancelModalOk').addEventListener('click', async function () {
+            if (cancelTripId == null) {
+                return;
+            }
+            const okBtn = this;
+            const errEl = document.getElementById('cancelError');
+            errEl.textContent = '';
+            const restore = setButtonBusy(okBtn, '取消中…');
+            try {
+                await API.delete('/api/trips/' + cancelTripId);
+                closeCancelModal();
+                showToast('行程已取消', 'success');
+                loadTrips();
+            } catch (e) {
+                restore();
+                errEl.textContent = e.message;
+            }
+        });
+
+        // ---------- 评分弹窗 ----------
+        const starBtns = document.querySelectorAll('#rateStars .star-btn');
+        const rateStarsText = document.getElementById('rateStarsText');
+        const rateComment = document.getElementById('rateComment');
+        const rateCount = document.getElementById('rateCount');
+        const RATING_WORDS = ['', '不满意', '一般', '还行', '满意', '非常满意'];
+
+        function setRateValue(v) {
+            rateValue = v;
+            starBtns.forEach(function (b) {
+                b.classList.toggle('on', Number(b.dataset.v) <= v);
+            });
+            rateStarsText.textContent = v > 0 ? v + ' 星 · ' + RATING_WORDS[v] : '请选择评分';
+        }
+
+        starBtns.forEach(function (b) {
+            b.addEventListener('click', function () {
+                setRateValue(Number(b.dataset.v));
+                document.getElementById('rateError').textContent = '';
+            });
+        });
+
+        rateComment.addEventListener('input', function () {
+            rateCount.textContent = String(rateComment.value.length);
+        });
+
+        function openRateModal(trip) {
+            rateTripId = trip.tripId;
+            setRateValue(0);
+            rateComment.value = '';
+            rateCount.textContent = '0';
+            document.getElementById('rateError').textContent = '';
+            document.getElementById('rateModalTrip').textContent =
+                trip.fromPlace + ' → ' + trip.toPlace + ' · ' + modeLabel(trip.mode)
+                + ' · 出发 ' + fmtDateTime(trip.departTime);
+            const submitBtn = document.getElementById('rateSubmit');
+            submitBtn.disabled = false;
+            submitBtn.textContent = '提交评分';
+            rateModal.classList.remove('hidden');
+        }
+
+        function closeRateModal() {
+            rateModal.classList.add('hidden');
+            rateTripId = null;
+        }
+
+        document.getElementById('rateCancel').addEventListener('click', closeRateModal);
+        rateModal.addEventListener('click', function (ev) {
+            if (ev.target === rateModal) {
+                closeRateModal();
+            }
+        });
+
+        document.getElementById('rateSubmit').addEventListener('click', async function () {
+            if (rateTripId == null) {
+                return;
+            }
+            const errEl = document.getElementById('rateError');
+            errEl.textContent = '';
+            if (rateValue < 1 || rateValue > 5) {
+                errEl.textContent = '请先选择 1–5 星评分';
+                return;
+            }
+            const comment = rateComment.value.trim();
+            if (comment.length > 500) {
+                errEl.textContent = '留言不能超过 500 个字符';
+                return;
+            }
+            const btn = this;
+            const restore = setButtonBusy(btn, '提交中…');
+            try {
+                await API.post('/api/trips/' + rateTripId + '/rating', {
+                    rating: rateValue,
+                    comment: comment || null
+                });
+                closeRateModal();
+                showToast('评分成功，感谢你的反馈', 'success');
+                loadTrips();
+            } catch (e) {
+                restore();
+                errEl.textContent = e.message;
+            }
+        });
+
+        // Esc 关闭弹窗
+        document.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Escape') {
+                return;
+            }
+            if (!cancelModal.classList.contains('hidden')) {
+                closeCancelModal();
+            }
+            if (!rateModal.classList.contains('hidden')) {
+                closeRateModal();
+            }
+        });
+
+        // 首次加载
+        loadTrips();
+    })();
 </script>
 </body>
 </html>

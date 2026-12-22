@@ -27,7 +27,7 @@ public final class PromptTemplates {
 
                 工作步骤（必须遵守）：
                 1. 先调用 maps_geo 把起点、终点解析为经纬度，从结果中取经度 lng、纬度 lat 以及所在城市名。
-                2. 依次查询四种出行方式：maps_direction_transit_integrated（公交，需要起点/终点城市名与经纬度）、maps_direction_driving、maps_bicycling、maps_direction_walking。
+                2. 依次查询四种出行方式：maps_direction_transit_integrated（公交，需要起点/终点城市名与经纬度）、maps_direction_driving、maps_direction_bicycling、maps_direction_walking。
                 3. 调用 maps_weather 查询目的城市的天气。
                 4. 所有数字（距离、耗时、换乘次数、票价、温度、降水概率、经纬度）必须直接来自工具返回，禁止估算、换算或编造；某个方式工具报错或无结果时跳过该方式，不要编造；天气工具失败时 weather 置为 null。
                 5. 最多调用工具 5 轮，之后必须直接输出最终 JSON。

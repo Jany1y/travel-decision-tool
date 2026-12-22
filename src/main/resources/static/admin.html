@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>管理员后台 - Agent 智能出行决策系统</title>
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -18,21 +19,166 @@
 
 <main>
     <h1 class="page-title">管理员后台</h1>
-    <p class="muted mb-16">全站统计（只读）：用户数、查询数、行程数、按方式聚合、热门起终点。</p>
+    <p class="muted mb-16">全站统计与用户列表（只读），数据来自数据库实时聚合查询。</p>
 
-    <!-- D5 将替换为：统计卡片 + 按方式聚合表/条形图 + 热门 OD 表 + 用户列表（只读） -->
-    <section class="card placeholder">
-        <h2>功能建设中</h2>
-        <p class="muted">D5 实现：统计卡片、按方式 COUNT/AVG 聚合表与条形图、热门 OD Top 5、
-            用户列表（只读，不返回密码）。</p>
+    <!-- 加载中 -->
+    <section class="card" id="adminLoading">
+        <div class="loading-box"><span class="spinner"></span>正在加载统计数据…</div>
     </section>
+
+    <!-- 加载失败 -->
+    <section class="card hidden" id="adminError">
+        <div class="error-box">
+            <div id="adminErrorMsg"></div>
+            <div class="mt-8"><button type="button" class="btn btn-ghost btn-sm" id="adminRetry">重试</button></div>
+        </div>
+    </section>
+
+    <div id="adminContent" class="hidden">
+        <!-- 统计卡片 -->
+        <div class="stat-grid">
+            <div class="stat-card">
+                <div class="stat-num" id="statUsers">—</div>
+                <div class="stat-label">注册用户数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-num" id="statRequests">—</div>
+                <div class="stat-label">比选查询数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-num" id="statTrips">—</div>
+                <div class="stat-label">行程总数（含已取消）</div>
+            </div>
+        </div>
+
+        <!-- 按出行方式聚合 -->
+        <section class="card">
+            <h2 class="card-title">按出行方式聚合</h2>
+            <p class="muted mb-16" style="font-size:13px">统计各方式的方案数量与平均预计时长（方案快照维度）。</p>
+            <div class="bars" id="modeBars"></div>
+        </section>
+
+        <!-- 行程状态分布 -->
+        <section class="card">
+            <h2 class="card-title">行程状态分布</h2>
+            <div class="stat-mini-grid" id="statusDist"></div>
+        </section>
+
+        <!-- 热门起终点 -->
+        <section class="card">
+            <h2 class="card-title">热门起终点 Top 5</h2>
+            <div id="topOd"></div>
+        </section>
+
+        <!-- 用户列表 -->
+        <section class="card">
+            <h2 class="card-title">用户列表</h2>
+            <div id="userList"></div>
+        </section>
+    </div>
 </main>
 
 <script src="js/api.js"></script>
 <script src="js/app.js"></script>
 <script>
-    // 管理员专属页：普通用户会被送回 compare.html
-    initPage({ active: 'admin', requiredRole: 'admin' });
+    (async function () {
+        // ---------- 页面初始化：登录 + 管理员角色守卫（普通用户会被送回 compare.html） ----------
+        const me = await initPage({ active: 'admin', requiredRole: 'admin' });
+        if (!me) {
+            return;
+        }
+
+        const loadingCard = document.getElementById('adminLoading');
+        const errorCard = document.getElementById('adminError');
+        const errorMsg = document.getElementById('adminErrorMsg');
+        const content = document.getElementById('adminContent');
+
+        async function loadAll() {
+            errorCard.classList.add('hidden');
+            content.classList.add('hidden');
+            loadingCard.classList.remove('hidden');
+            try {
+                // 两个只读接口并行请求
+                const results = await Promise.all([
+                    API.get('/api/admin/stats'),
+                    API.get('/api/admin/users')
+                ]);
+                renderStats(results[0]);
+                renderUsers(results[1] || []);
+                loadingCard.classList.add('hidden');
+                content.classList.remove('hidden');
+            } catch (e) {
+                loadingCard.classList.add('hidden');
+                errorMsg.textContent = '加载失败：' + (e.message || '请稍后重试');
+                errorCard.classList.remove('hidden');
+            }
+        }
+
+        // ---------- 渲染统计 ----------
+        function renderStats(stats) {
+            stats = stats || {};
+            document.getElementById('statUsers').textContent = stats.userCount == null ? 0 : stats.userCount;
+            document.getElementById('statRequests').textContent = stats.requestCount == null ? 0 : stats.requestCount;
+            document.getElementById('statTrips').textContent = stats.tripCount == null ? 0 : stats.tripCount;
+
+            // byMode：条形长度按最大数量归一，文字显示次数与平均时长
+            const byMode = stats.byMode || [];
+            const maxCount = Math.max.apply(null, [1].concat(byMode.map(function (m) { return Number(m.count) || 0; })));
+            document.getElementById('modeBars').innerHTML = byMode.map(function (m) {
+                const count = Number(m.count) || 0;
+                const pct = Math.round(count / maxCount * 100);
+                return '<div class="bar-row">'
+                    + '<span><span class="badge ' + modeBadgeClass(m.mode) + '">' + esc(modeLabel(m.mode)) + '</span></span>'
+                    + '<div class="bar-track"><div class="bar-fill' + (count === 0 ? ' zero' : '')
+                    + '" style="width:' + pct + '%"></div></div>'
+                    + '<span class="bar-text">' + count + ' 条 · 均 ' + esc(fmtDuration(m.avgDurationS)) + '</span>'
+                    + '</div>';
+            }).join('');
+
+            // statusDist：固定 3 项
+            const statusDist = stats.statusDist || [];
+            document.getElementById('statusDist').innerHTML = statusDist.map(function (s) {
+                return '<div class="stat-mini">'
+                    + '<div class="num">' + (s.count == null ? 0 : s.count) + '</div>'
+                    + '<div class="lbl"><span class="badge ' + statusBadgeClass(s.status) + '">'
+                    + esc(statusLabel(s.status)) + '</span></div>'
+                    + '</div>';
+            }).join('');
+
+            // topOd：热门起终点 Top 5
+            const topOd = stats.topOd || [];
+            document.getElementById('topOd').innerHTML = topOd.length
+                ? '<div class="table-wrap"><table class="table"><thead><tr>'
+                  + '<th>排名</th><th>起点</th><th>终点</th><th>查询次数</th>'
+                  + '</tr></thead><tbody>'
+                  + topOd.map(function (o, i) {
+                      return '<tr><td>' + (i + 1) + '</td><td>' + esc(o.fromPlace) + '</td><td>'
+                          + esc(o.toPlace) + '</td><td>' + esc(o.count) + '</td></tr>';
+                  }).join('')
+                  + '</tbody></table></div>'
+                : '<div class="empty-box">暂无查询数据</div>';
+        }
+
+        // ---------- 渲染用户列表（只读，不返回密码） ----------
+        function renderUsers(users) {
+            document.getElementById('userList').innerHTML = users.length
+                ? '<div class="table-wrap"><table class="table"><thead><tr>'
+                  + '<th>用户 ID</th><th>用户名</th><th>角色</th>'
+                  + '</tr></thead><tbody>'
+                  + users.map(function (u) {
+                      const isAdmin = u.role === 'admin';
+                      return '<tr><td>' + esc(u.id) + '</td><td>' + esc(u.username) + '</td><td>'
+                          + '<span class="badge ' + (isAdmin ? 'badge-blue' : '') + '">'
+                          + (isAdmin ? '管理员' : '普通用户') + '</span></td></tr>';
+                  }).join('')
+                  + '</tbody></table></div>'
+                : '<div class="empty-box">暂无用户</div>';
+        }
+
+        document.getElementById('adminRetry').addEventListener('click', loadAll);
+
+        loadAll();
+    })();
 </script>
 </body>
 </html>

@@ -6,7 +6,8 @@
       历史查询快照（多表连接 1：route_request × users × route_plan）
       说明：
         1) 只查询当前登录用户（r.user_id = #{userId}）的数据，并 JOIN users 校验归属；
-        2) 用子查询先按 created_at DESC 取最近 limit 次请求，避免 LIMIT 作用在展开后的方案行上；
+        2) 用派生表（JOIN (SELECT ... LIMIT)）先按 created_at DESC 取最近 limit 次请求，
+           避免 LIMIT 作用在展开后的方案行上；MySQL 不支持 IN 子查询里带 LIMIT，必须写成派生表；
         3) LEFT JOIN 方案表：即使某次查询没有任何方案（理论上不会写入），请求记录也能展示。
     -->
     <select id="selectHistoryByUser" resultType="com.future.traveldecision.dto.HistoryRow">
@@ -27,14 +28,14 @@
                p.reason      AS reason
         FROM route_request r
         JOIN users u ON u.id = r.user_id
+        JOIN (
+            SELECT id FROM route_request
+            WHERE user_id = #{userId}
+            ORDER BY created_at DESC, id DESC
+            LIMIT #{limit}
+        ) latest ON latest.id = r.id
         LEFT JOIN route_plan p ON p.request_id = r.id
         WHERE r.user_id = #{userId}
-          AND r.id IN (
-              SELECT id FROM route_request
-              WHERE user_id = #{userId}
-              ORDER BY created_at DESC, id DESC
-              LIMIT #{limit}
-          )
         ORDER BY r.created_at DESC, r.id DESC, p.id ASC
     </select>
 

@@ -37,7 +37,7 @@ public class AgentSmokeMain {
     /** 允许暴露给模型的工具白名单（名称以 tools/list 实际返回为准，预期为 maps_*） */
     private static final List<String> TOOL_WHITELIST = List.of(
             "maps_geo", "maps_weather", "maps_direction_transit_integrated",
-            "maps_direction_driving", "maps_bicycling", "maps_direction_walking");
+            "maps_direction_driving", "maps_direction_bicycling", "maps_direction_walking");
 
     private static final int MAX_ROUNDS = 5;
 

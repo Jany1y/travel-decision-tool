@@ -39,7 +39,7 @@ public class PlanDecisionAgent {
             "maps_weather",
             "maps_direction_transit_integrated",
             "maps_direction_driving",
-            "maps_bicycling",
+            "maps_direction_bicycling",
             "maps_direction_walking");
 
     private static final String GEO_TOOL = "maps_geo";
