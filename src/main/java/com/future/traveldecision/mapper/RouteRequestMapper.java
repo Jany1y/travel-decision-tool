@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * 路线查询请求表数据访问：
  *  - insert：注解 SQL，插入后回填自增主键；
- *  - selectHistoryByUser：多表连接查询（route_request × users × route_plan），SQL 写在 mapper/RouteRequestMapper.xml 便于报告引用。
+ *  - selectHistoryByUser：多表连接查询（route_request × users × route_plan），SQL 写在 mapper/RouteRequestMapper.xml 便于维护。
  */
 @Mapper
 public interface RouteRequestMapper {

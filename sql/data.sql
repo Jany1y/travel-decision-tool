@@ -75,7 +75,7 @@ INSERT INTO trips (id, plan_id, status, rating, `comment`, created_at) VALUES
     (3, 8, 'planned',   NULL, NULL,                                   '2026-12-21 20:35:00');
 
 -- ==========================================================================
--- 附：课程必需 SQL 的验收查询（对应 docs/Architecture.md 第 9 节，可直接执行核对）
+-- 附：常用验收查询（可直接执行核对）
 --
 -- 多表连接 1：某用户全部方案对比
 --   SELECT u.username, r.from_place, r.to_place, r.depart_time, p.mode, p.duration_s, p.fare

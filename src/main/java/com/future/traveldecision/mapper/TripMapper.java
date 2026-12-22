@@ -68,7 +68,7 @@ public interface TripMapper {
                      @Param("rating") Integer rating, @Param("comment") String comment);
 
     /**
-     * 多条件 WHERE 2（课程必需 SQL 落点，报告/演示用，当前接口未直接调用）：
+     * 多条件查询（当前接口未直接调用）：
      * 查询某用户「已完成且评分 >= minRating」的优质行程。
      * 条件：r.user_id + t.status='completed' + t.rating >= minRating（需要日期范围时可再加 created_at BETWEEN）。
      * SQL 见 mapper/TripMapper.xml。

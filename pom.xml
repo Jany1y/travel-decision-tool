@@ -4,8 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!-- 父 POM：Spring Boot 3.5.16
-         注意：IDEA 新建工程默认给了 4.2.1，已按课程要求「Spring Boot 3.x」降为 3.5.16。
-         LangChain4j 1.25.0 不依赖 Boot 版本，与该组合兼容（2026-12-22 于 Maven Central 核实）。 -->
+         LangChain4j 1.25.0 仅依赖 Java 17，与 Spring Boot 版本解耦。 -->
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
@@ -17,7 +16,7 @@
     <artifactId>travel-decision</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>travel-decision</name>
-    <description>Agent 智能出行决策系统（数据库实训 2）</description>
+    <description>Agent 智能出行决策系统</description>
 
     <properties>
         <java.version>17</java.version>
@@ -41,7 +40,7 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- Web MVC（课程要求的后端） -->
+        <!-- Web MVC（REST 接口与静态资源托管） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
@@ -51,7 +50,7 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
-        <!-- MyBatis 数据访问层：显式 SQL，便于实训报告答辩 -->
+        <!-- MyBatis 数据访问层：显式 SQL，便于审计与优化 -->
         <dependency>
             <groupId>org.mybatis.spring.boot</groupId>
             <artifactId>mybatis-spring-boot-starter</artifactId>
